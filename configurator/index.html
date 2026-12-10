@@ -1,0 +1,1327 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DIY FC Configurator</title>
+<style>
+  :root {
+    --bg: #15171a; --panel: #1e2125; --panel2: #262a2f; --line: #33383f;
+    --text: #e6e8eb; --dim: #9aa1aa; --accent: #ffb020; --ok: #4cd964; --bad: #ff5c5c;
+    --roll: #ff6b6b; --pitch: #5ad17a; --yaw: #5aa9ff;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
+    font: 14px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  button { font: inherit; color: var(--text); background: var(--panel2); border: 1px solid var(--line);
+    border-radius: 6px; padding: 6px 12px; cursor: pointer; }
+  button:hover:not(:disabled) { border-color: var(--accent); }
+  button:disabled { opacity: .45; cursor: default; }
+  button.primary { background: var(--accent); color: #111; border-color: var(--accent); font-weight: 600; }
+  button.danger { border-color: #6b2a2a; }
+  button.armed { background: var(--bad); border-color: var(--bad); color: #111; }
+  select, input[type=number], input[type=text] { font: inherit; color: var(--text); background: var(--bg);
+    border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; }
+  input[type=number] { width: 90px; }
+  input[type=range] { accent-color: var(--accent); width: 150px; }
+
+  .app { display: grid; grid-template-rows: 52px 1fr 28px; grid-template-columns: 190px 1fr; height: 100vh; }
+  header { grid-column: 1 / 3; display: flex; align-items: center; gap: 10px; padding: 0 14px;
+    background: var(--panel); border-bottom: 1px solid var(--line); }
+  header .brand { font-weight: 700; letter-spacing: .5px; margin-right: 14px; }
+  header .brand span { color: var(--accent); }
+  header .spacer { flex: 1; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; background: #555; display: inline-block; }
+  .dot.on { background: var(--ok); box-shadow: 0 0 8px var(--ok); }
+  .dot.wait { background: var(--accent); }
+  #saveBtn.dirty { animation: pulse 1.2s infinite; }
+  @keyframes pulse { 50% { box-shadow: 0 0 0 4px rgba(255,176,32,.35); } }
+
+  nav { background: var(--panel); border-right: 1px solid var(--line); padding: 10px 0; }
+  nav button { display: block; width: 100%; text-align: left; border: 0; border-radius: 0;
+    background: none; padding: 11px 18px; color: var(--dim); border-left: 3px solid transparent; }
+  nav button.active { color: var(--text); background: var(--panel2); border-left-color: var(--accent); }
+
+  main { overflow: auto; padding: 16px; }
+  footer { grid-column: 1 / 3; display: flex; gap: 18px; align-items: center; padding: 0 14px;
+    font-size: 12px; color: var(--dim); background: var(--panel); border-top: 1px solid var(--line); }
+  footer b { color: var(--text); font-weight: 500; }
+
+  .tab { display: none; }
+  .tab.active { display: block; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; margin-bottom: 14px; }
+  .card h3 { margin: 0 0 10px; font-size: 13px; text-transform: uppercase; letter-spacing: .8px; color: var(--dim); }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+  .muted { color: var(--dim); }
+
+  /* setup */
+  .setup { display: grid; grid-template-columns: 1fr 340px; gap: 14px; height: calc(100vh - 52px - 28px - 32px); }
+  .view3d { position: relative; background: radial-gradient(ellipse at 50% 35%, #2a3038, #121417 75%);
+    border: 1px solid var(--line); border-radius: 10px; overflow: hidden; min-height: 320px; }
+  .view3d canvas { width: 100%; height: 100%; display: block; }
+  .view3d .hud { position: absolute; left: 14px; top: 12px; display: flex; gap: 18px; font-variant-numeric: tabular-nums; }
+  .view3d .hud div { font-size: 12px; color: var(--dim); }
+  .view3d .hud b { display: block; font-size: 22px; font-weight: 600; }
+  .view3d .tilt { position: absolute; left: 14px; bottom: 12px; font-size: 13px; color: var(--dim); }
+  .side { overflow: auto; }
+  table.kv { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  table.kv td { padding: 3px 0; border-bottom: 1px solid #2a2e34; }
+  table.kv td:last-child { text-align: right; }
+  .good { color: var(--ok); } .warn { color: var(--accent); } .badc { color: var(--bad); }
+  ol.check { margin: 0; padding-left: 18px; color: var(--dim); }
+  ol.check li { margin: 3px 0; }
+  ol.check b { color: var(--text); font-weight: 500; }
+
+  /* calibration */
+  .faces { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 12px 0; }
+  .face { border: 1px solid var(--line); border-radius: 8px; padding: 12px; background: var(--panel2);
+    display: flex; gap: 10px; align-items: center; transition: border-color .15s, background .15s; }
+  .face .ic { font-size: 22px; width: 28px; text-align: center; color: var(--dim); }
+  .face .nm { font-weight: 500; }
+  .face .sub { font-size: 12px; color: var(--dim); }
+  .face.now { border-color: var(--accent); background: #2f2a1f; }
+  .face.done { border-color: #2f6b3d; }
+  .face.done .ic { color: var(--ok); }
+  .calrow { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+  .bigstate { font-size: 15px; margin: 2px 0 6px; }
+  .steps { color: var(--dim); margin: 6px 0 0; padding-left: 18px; }
+  .steps li { margin: 3px 0; }
+
+  /* receiver */
+  .rxgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .bar { position: relative; height: 22px; background: #121417; border-radius: 5px; overflow: hidden; }
+  .bar .fill { position: absolute; top: 0; bottom: 0; background: var(--accent); opacity: .85; }
+  .bar .mid { position: absolute; left: 50%; top: 0; bottom: 0; width: 1px; background: rgba(255,255,255,.25); }
+  .bar .val { position: absolute; right: 8px; top: 2px; font-size: 12px; font-variant-numeric: tabular-nums; }
+  .barrow { display: grid; grid-template-columns: 90px 1fr; gap: 10px; align-items: center; margin: 7px 0; }
+  .sticks { display: flex; gap: 30px; justify-content: center; margin: 6px 0 4px; }
+  .stickbox { width: 130px; height: 130px; border: 1px solid var(--line); border-radius: 8px; position: relative; background: #121417; }
+  .stickbox::before, .stickbox::after { content: ""; position: absolute; background: rgba(255,255,255,.08); }
+  .stickbox::before { left: 50%; top: 0; bottom: 0; width: 1px; } .stickbox::after { top: 50%; left: 0; right: 0; height: 1px; }
+  .stickbox .dot { position: absolute; width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%; background: var(--accent); }
+  .linkbig { font-size: 20px; font-weight: 600; }
+
+  /* motors */
+  .motgrid { display: grid; grid-template-columns: 330px 1fr; gap: 14px; }
+  .armbig { font-size: 26px; font-weight: 700; letter-spacing: .5px; }
+  .blk { margin: 6px 0 0; padding-left: 18px; }
+  .blk li { margin: 3px 0; }
+  .quadmap { position: relative; width: 280px; height: 280px; margin: 6px auto; }
+  .quadmap .arm { position: absolute; left: 50%; top: 50%; width: 300px; height: 10px; margin: -5px 0 0 -150px; background: #3a3f46; border-radius: 5px; }
+  .quadmap .mot { position: absolute; width: 96px; height: 96px; margin: -48px 0 0 -48px; border-radius: 50%;
+    border: 2px dashed #555c66; display: flex; flex-direction: column; align-items: center; justify-content: center; background: rgba(21,23,26,.85); }
+  .quadmap .mot b { font-size: 18px; }
+  .quadmap .mot span { font-size: 12px; color: var(--dim); }
+  .quadmap .mot.spin { border-color: var(--accent); border-style: solid; }
+  .quadmap .nose { position: absolute; left: 50%; top: -6px; transform: translateX(-50%); color: var(--accent); font-size: 12px; }
+  .mtrow { display: grid; grid-template-columns: 120px 1fr 70px; gap: 12px; align-items: center; margin: 10px 0; }
+  .mtrow input[type=range] { width: 100%; }
+  .header-armed { background: var(--bad); color: #111; font-weight: 700; padding: 3px 10px; border-radius: 5px; display: none; }
+  .safety { border: 1px solid #6b2a2a; background: #2a1d1d; border-radius: 8px; padding: 10px 12px; margin-bottom: 10px; }
+
+  /* lighting */
+  .ledgrid { display: grid; grid-template-columns: 340px 1fr; gap: 14px; align-items: start; }
+  .ledstage { height: 220px; display: flex; align-items: center; justify-content: center; background: #0b0c0e; border-radius: 8px; }
+  .ledbulb { width: 70px; height: 70px; border-radius: 50%; background: #000; border: 2px solid #2a2e35; transition: none; }
+  .ledsim { display: grid; grid-template-columns: 90px 1fr 50px; gap: 8px; align-items: center; margin-top: 8px; font-size: 13px; }
+  input[type=color] { width: 64px; height: 32px; border: 1px solid #3a3f46; border-radius: 6px; background: none; padding: 0 2px; cursor: pointer; }
+
+  /* sensors */
+  .plot { width: 100%; height: 220px; display: block; background: #121417; border-radius: 6px; }
+  .legend { display: flex; gap: 14px; font-size: 12px; margin-bottom: 6px; font-variant-numeric: tabular-nums; }
+  .legend i { display: inline-block; width: 10px; height: 3px; vertical-align: middle; margin-right: 5px; }
+
+  /* params */
+  .pgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(460px, 1fr)); gap: 14px; }
+  .param { display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: 6px 12px; padding: 9px 0; border-bottom: 1px solid #2a2e34; }
+  .param:last-child { border-bottom: 0; }
+  .param label { font-weight: 500; }
+  .param .help { grid-column: 1 / 3; font-size: 12px; color: var(--dim); }
+  .param .ctl { display: flex; gap: 6px 10px; align-items: center; flex-wrap: wrap; }
+  .param .def { font-size: 11px; color: var(--dim); white-space: nowrap; }
+  table.pidgrid { border-collapse: collapse; }
+  table.pidgrid th, table.pidgrid td { padding: 6px 10px; text-align: center; }
+  table.pidgrid th { color: var(--dim); font-weight: 500; }
+  table.pidgrid td:first-child { text-align: left; font-weight: 600; }
+  .placeholder { padding: 40px; text-align: center; color: var(--dim); border: 1px dashed var(--line); border-radius: 10px; }
+
+  /* console */
+  #log { height: calc(100vh - 52px - 28px - 120px); overflow: auto; background: #0e0f11; border: 1px solid var(--line);
+    border-radius: 8px; padding: 10px; font: 12px/1.45 ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+    white-space: pre-wrap; margin: 0; }
+  #log .tx { color: var(--accent); } #log .rx-json { color: #7f8b99; } #log .err { color: var(--bad); }
+
+  #toast { position: fixed; right: 18px; bottom: 44px; background: var(--panel2); border: 1px solid var(--line);
+    border-left: 3px solid var(--accent); padding: 10px 14px; border-radius: 6px; opacity: 0; transition: opacity .2s;
+    pointer-events: none; max-width: 420px; }
+  #toast.show { opacity: 1; }
+  #toast.error { border-left-color: var(--bad); }
+
+  .cover { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+    background: rgba(21,23,26,.75); color: var(--dim); font-size: 15px; text-align: center; padding: 20px; }
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <div class="brand">DIY<span>FC</span> Configurator</div>
+    <span class="dot" id="dot"></span>
+    <span id="connText" class="muted">Disconnected</span>
+    <span class="header-armed" id="hdrArmed">ARMED</span>
+    <div class="spacer"></div>
+    <button id="saveBtn" class="primary" disabled title="Write all settings to the board's flash">Save</button>
+    <button id="rebootBtn" disabled>Reboot</button>
+    <button id="connectBtn">Connect</button>
+  </header>
+
+  <nav id="nav">
+    <button data-tab="setup" class="active">Setup</button>
+    <button data-tab="calib">Calibration</button>
+    <button data-tab="rx">Receiver</button>
+    <button data-tab="motors">Motors</button>
+    <button data-tab="sensors">Sensors</button>
+    <button data-tab="config">Configuration</button>
+    <button data-tab="pid">PID Tuning</button>
+    <button data-tab="led">Lighting</button>
+    <button data-tab="console">Console</button>
+  </nav>
+
+  <main>
+    <!-- ================= SETUP ================= -->
+    <section class="tab active" id="tab-setup">
+      <div class="setup">
+        <div class="view3d">
+          <canvas id="quad3d"></canvas>
+          <div class="hud">
+            <div style="color:var(--roll)">ROLL<b id="hudRoll">--</b></div>
+            <div style="color:var(--pitch)">PITCH<b id="hudPitch">--</b></div>
+            <div style="color:var(--yaw)">YAW<b id="hudYaw">--</b></div>
+          </div>
+          <div class="tilt" id="tiltText"></div>
+          <div class="cover" id="cover3d">Connect a board to see its attitude.</div>
+          <div class="cover" id="gyroWait" style="display:none;color:var(--accent);background:rgba(21,23,26,.45);align-items:flex-end;padding-bottom:40px">Gyro not calibrated yet: put the quad down and keep it still for a second.</div>
+          <div class="cover" id="noData" style="display:none;color:var(--bad)">No IMU data: the sample counter has stopped.<br>Check the Health panel and Console.</div>
+        </div>
+        <div class="side">
+          <div class="card">
+            <h3>Actions</h3>
+            <div class="row">
+              <button id="calBtn" disabled>Calibrate gyro</button>
+              <button id="yawBtn" disabled>Reset yaw</button>
+              <button id="statsBtn" disabled>Reset stats</button>
+            </div>
+            <p class="muted" style="margin:10px 0 0;font-size:12px">
+              Gyro calibration needs the quad completely still for ~1 s. It runs automatically at boot.
+            </p>
+          </div>
+          <div class="card">
+            <h3>Health</h3>
+            <table class="kv" id="health"><tbody></tbody></table>
+          </div>
+          <div class="card">
+            <h3>Axis check</h3>
+            <ol class="check">
+              <li>Tilt the <b>right side down</b>: model rolls right, ROLL goes <b>positive</b>.</li>
+              <li>Tilt the <b>nose up</b>: model's nose rises, PITCH goes <b>positive</b>.</li>
+              <li>Turn the quad <b>clockwise</b> (seen from above): YAW goes <b>positive</b>.</li>
+            </ol>
+            <p class="muted" style="margin:8px 0 0;font-size:12px">If the model moves the wrong way, change
+              <i>Board orientation</i> in Configuration. Do not fly until all three are correct.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= CALIBRATION ================= -->
+    <section class="tab" id="tab-calib">
+      <div class="card">
+        <h3>Accelerometer (6-position)</h3>
+        <div class="bigstate" id="acalState">-</div>
+        <div class="muted" id="acalLive" style="font-size:13px"></div>
+        <div id="acalWizard" style="display:none">
+          <ol class="steps">
+            <li>Put the quad on one of the six sides below, on a flat surface. The side it's on lights up.</li>
+            <li>Take your hands off and press <b>Capture</b> (0.5 s, keep it still).</li>
+            <li>Repeat for all six, in any order, then press <b>Finish &amp; save</b>.</li>
+          </ol>
+          <div class="faces" id="faces"></div>
+        </div>
+        <div class="calrow">
+          <button class="primary" id="acalStart" disabled>Start accel calibration</button>
+          <button class="primary" id="acalCap" style="display:none">Capture</button>
+          <button id="acalDone" style="display:none" disabled>Finish &amp; save</button>
+          <button id="acalCancel" style="display:none">Cancel</button>
+          <div style="flex:1"></div>
+          <button class="danger" id="acalClear" disabled>Clear accel calibration</button>
+        </div>
+      </div>
+      <div class="card">
+        <h3>Level trim</h3>
+        <div class="bigstate" id="levelState">-</div>
+        <p class="muted" style="margin:4px 0 10px;font-size:13px">Do this once the board is <b>mounted in the frame</b>: put the
+          quad on a level floor (check with a spirit level or phone level app), then press Set level. The firmware stores the
+          small tilt it sees as mounting error, so angle mode holds the quad truly level and it doesn't drift sideways.</p>
+        <button id="levelBtn" disabled>Set level</button>
+      </div>
+      <div class="card">
+        <h3>Gyroscope</h3>
+        <div class="bigstate" id="gcalState">-</div>
+        <p class="muted" style="margin:4px 0 10px;font-size:13px">The gyro is calibrated automatically at every boot
+          (quad still for ~1 s). The last good result is kept in flash, so booting while the quad is being
+          handled is fine.</p>
+        <button id="gcalBtn" disabled>Recalibrate gyro now</button>
+      </div>
+    </section>
+
+    <!-- ================= RECEIVER ================= -->
+    <section class="tab" id="tab-rx">
+      <div class="rxgrid">
+        <div>
+          <div class="card">
+            <h3>Link</h3>
+            <div class="linkbig" id="rxLink">-</div>
+            <table class="kv" id="rxStats" style="margin-top:8px"><tbody></tbody></table>
+          </div>
+          <div class="card">
+            <h3>Sticks</h3>
+            <div class="sticks">
+              <div><div class="stickbox"><div class="dot" id="stickL"></div></div><div class="muted" style="text-align:center;font-size:12px;margin-top:4px">Throttle / Yaw</div></div>
+              <div><div class="stickbox"><div class="dot" id="stickR"></div></div><div class="muted" style="text-align:center;font-size:12px;margin-top:4px">Pitch / Roll</div></div>
+            </div>
+            <div id="rxSticks"></div>
+            <p class="muted" style="font-size:12px;margin:8px 0 0">Check: stick right = Roll/Yaw bar goes right; pitch stick
+              <b>forward</b> = Pitch bar goes right; throttle down = 0%. If one is backwards, use the Reverse settings below.</p>
+          </div>
+        </div>
+        <div>
+          <div class="card">
+            <h3>Channels (raw)</h3>
+            <div id="rxChannels"></div>
+          </div>
+          <div id="rxGroups"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= MOTORS ================= -->
+    <section class="tab" id="tab-motors">
+      <div class="motgrid">
+        <div>
+          <div class="card">
+            <h3>Arming</h3>
+            <div class="armbig" id="armState">-</div>
+            <div class="muted" id="armLast" style="font-size:12px"></div>
+            <div id="armWhy"></div>
+            <button class="danger" id="disarmBtn" style="margin-top:10px" disabled>Disarm now</button>
+            <p class="muted" style="font-size:12px;margin:10px 0 0">Arm: flip the arm switch ON (CH5 by default) with the throttle down.
+              Armed = <b>angle mode</b>: the throttle stick drives the motors and the quad self-levels. <b class="badc">Props off on the bench.</b></p>
+          </div>
+          <div class="card">
+            <h3>Layout (seen from above)</h3>
+            <div class="quadmap" id="quadmap"></div>
+          </div>
+        </div>
+        <div class="card">
+          <h3>Motor test</h3>
+          <div class="safety">
+            <label><input type="checkbox" id="propsOff"> <b>I have removed ALL propellers.</b></label>
+            <div class="muted" style="font-size:12px;margin-top:4px">The battery must be connected for the motors to spin.
+              The test stops if you uncheck this, leave this tab, disconnect, or the board stops hearing from the configurator for 1 s.</div>
+          </div>
+          <div id="mtRows"></div>
+          <div class="mtrow" style="margin-top:16px"><div><b>All motors</b></div><input type="range" id="mtAll" min="0" max="1000" value="0" disabled><div id="mtAllV">0%</div></div>
+          <div class="row" style="margin-top:8px">
+            <button class="primary" id="mtStop" disabled>STOP all motors</button>
+            <span class="muted" id="mtCap" style="font-size:12px"></span>
+          </div>
+          <h3 style="margin-top:22px">What to check</h3>
+          <ol class="steps">
+            <li>Raise <b>one motor at a time</b> to ~5–10%. The motor that spins must match the diagram position.</li>
+            <li>Check its <b>spin direction</b> against the arrows (look from above). Wrong direction: swap any two of that motor's three wires, or tell me and we'll reverse it in software.</li>
+            <li>All four should start smoothly at the same low setting.</li>
+          </ol>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= SENSORS ================= -->
+    <section class="tab" id="tab-sensors">
+      <div class="row" style="margin-bottom:12px">
+        <button id="pauseBtn">Pause</button>
+        <span class="muted">Window: 10 s at the telemetry rate.</span>
+      </div>
+      <div class="card">
+        <h3>Gyro (deg/s)</h3>
+        <div class="legend" id="lgGyro"></div>
+        <canvas class="plot" id="plotGyro"></canvas>
+      </div>
+      <div class="card">
+        <h3>Accelerometer (g)</h3>
+        <div class="legend" id="lgAcc"></div>
+        <canvas class="plot" id="plotAcc"></canvas>
+      </div>
+      <div class="card">
+        <h3>Attitude (deg)</h3>
+        <div class="legend" id="lgAtt"></div>
+        <canvas class="plot" id="plotAtt"></canvas>
+      </div>
+    </section>
+
+    <!-- ================= CONFIG ================= -->
+    <section class="tab" id="tab-config">
+      <div class="row" style="margin-bottom:12px">
+        <span class="muted">Changes apply instantly. Press <b>Save</b> to keep them after a reboot.</span>
+        <div style="flex:1"></div>
+        <button id="defaultsBtn" class="danger" disabled>Reset all to defaults</button>
+      </div>
+      <div id="configGroups" class="pgrid"></div>
+    </section>
+
+    <!-- ================= PID ================= -->
+    <section class="tab" id="tab-pid">
+      <div id="pidGroups"></div>
+    </section>
+
+    <!-- ================= CONSOLE ================= -->
+    <!-- ================= LIGHTING ================= -->
+    <section class="tab" id="tab-led">
+      <div class="ledgrid">
+        <div class="card">
+          <h3>Preview</h3>
+          <div class="ledstage"><div class="ledbulb" id="ledBulb"></div></div>
+          <div id="ledSims">
+            <div class="ledsim" id="simThrRow"><span class="muted">Throttle</span><input type="range" id="simThr" min="0" max="100" value="40"><span id="simThrV">40%</span></div>
+            <div class="ledsim" id="simTiltRow"><span class="muted">Tilt</span><input type="range" id="simTilt" min="0" max="45" value="10"><span id="simTiltV">10°</span></div>
+          </div>
+          <div class="row" style="margin-top:12px">
+            <button class="primary" id="ledTry" disabled>Try on quad (15 s)</button>
+            <button id="ledStop" disabled>Stop</button>
+          </div>
+          <p class="muted" style="font-size:12px;margin:10px 0 0">The preview is how the pattern looks while <b>armed</b>.
+            When disarmed the LED shows status colours (green = ready, etc.); "Try on quad" plays the flight pattern on
+            the board for 15 s using the real throttle and tilt. Warnings (radio link lost) always override the pattern.
+            Changes apply immediately; press <b>Save</b> to keep them.</p>
+        </div>
+        <div id="ledGroups"></div>
+      </div>
+    </section>
+
+    <section class="tab" id="tab-console">
+      <div class="row" style="margin-bottom:10px">
+        <input type="text" id="cmdInput" placeholder="Command, e.g. $params or s" style="flex:1" disabled>
+        <button id="sendBtn" disabled>Send</button>
+        <label class="muted"><input type="checkbox" id="showJson"> show telemetry</label>
+        <button id="clearLog">Clear</button>
+      </div>
+      <pre id="log"></pre>
+    </section>
+  </main>
+
+  <footer>
+    <span>FW <b id="fFw">-</b></span>
+    <span>IMU <b id="fImu">-</b></span>
+    <span>Loop <b id="fLoop">-</b></span>
+    <span>Temp <b id="fTemp">-</b></span>
+    <span>Uptime <b id="fUp">-</b></span>
+  </footer>
+</div>
+<div id="toast"></div>
+
+<script>
+"use strict";
+const $ = (s) => document.querySelector(s);
+const TELEMETRY_HZ = 30;
+
+// =====================================================================
+//  Serial link (Web Serial API)
+// =====================================================================
+const link = {
+  port: null, reader: null, writer: null, readDone: null, writeDone: null,
+  open: false, hello: false, helloTimer: null, helloTries: 0,
+};
+
+async function connect() {
+  if (!("serial" in navigator)) {
+    toast("This browser has no Web Serial. Use Chrome or Edge (desktop).", true);
+    return;
+  }
+  try {
+    link.port = await navigator.serial.requestPort();
+  } catch { return; }                         // user cancelled the picker
+  try {
+    await link.port.open({ baudRate: 115200, bufferSize: 65536 });
+  } catch (e) {
+    toast("Could not open the port. Is the Arduino Serial Monitor still open? (" + e.message + ")", true);
+    link.port = null;
+    return;
+  }
+  const dec = new TextDecoderStream();
+  link.readDone = link.port.readable.pipeTo(dec.writable).catch(() => {});
+  link.reader = dec.readable.getReader();
+  const enc = new TextEncoderStream();
+  link.writeDone = enc.readable.pipeTo(link.port.writable).catch(() => {});
+  link.writer = enc.writable.getWriter();
+  link.open = true;
+  setConn("wait", "Waiting for board...");
+  readLoop();
+  startHello();
+}
+
+async function disconnect(reason) {
+  const wasOpen = link.open;
+  link.open = false;
+  link.hello = false;
+  clearInterval(link.helloTimer);
+  try { await link.reader?.cancel(); } catch {}
+  try { await link.readDone; } catch {}
+  try { await link.writer?.close(); } catch {}
+  try { await link.writeDone; } catch {}
+  try { await link.port?.close(); } catch {}
+  link.port = link.reader = link.writer = null;
+  setConn("off", "Disconnected");
+  setEnabled(false);
+  if (wasOpen && reason) toast(reason);
+}
+
+// The board may reset when the port opens and needs ~2 s to boot,
+// so keep saying hello until it answers.
+function startHello() {
+  link.hello = false;
+  link.helloTries = 0;
+  clearInterval(link.helloTimer);
+  link.helloTimer = setInterval(() => {
+    if (!link.open || link.hello) { clearInterval(link.helloTimer); return; }
+    if (++link.helloTries > 25) {
+      clearInterval(link.helloTimer);
+      setConn("wait", "No reply - is the FlightController firmware flashed?");
+      return;
+    }
+    send("$hello", true);
+  }, 600);
+}
+
+async function send(line, quiet) {
+  if (!link.writer) return;
+  if (!quiet) logLine("> " + line, "tx");
+  try { await link.writer.write(line + "\n"); }
+  catch (e) { disconnect("Write failed: " + e.message); }
+}
+
+async function readLoop() {
+  let buf = "";
+  try {
+    while (true) {
+      const { value, done } = await link.reader.read();
+      if (done) break;
+      buf += value;
+      let nl;
+      while ((nl = buf.indexOf("\n")) >= 0) {
+        const line = buf.slice(0, nl).replace(/\r$/, "");
+        buf = buf.slice(nl + 1);
+        handleLine(line);
+      }
+      if (buf.length > 8192) buf = "";       // garbage guard
+    }
+  } catch (e) {
+    if (link.open) disconnect("Board disconnected (" + e.message + ")");
+  }
+}
+
+if ("serial" in navigator) {
+  navigator.serial.addEventListener("disconnect", (e) => {
+    if (e.target === link.port) disconnect("Board unplugged or rebooted. Click Connect.");
+  });
+}
+
+// =====================================================================
+//  Protocol
+// =====================================================================
+let paramList = [];          // in firmware order
+let incoming = [];
+let tel = null, st = null, rc = null, armMsg = null;
+let fwInfo = null;
+
+function handleLine(line) {
+  if (line.startsWith("#{")) {
+    let m;
+    try { m = JSON.parse(line.slice(1)); } catch { logLine(line, "err"); return; }
+    if ($("#showJson").checked || !["tel", "st", "param", "params_end", "pv"].includes(m.t)) logLine(line, "rx-json");
+    handleMsg(m);
+  } else if (line.length) {
+    logLine(line);
+  }
+}
+
+function handleMsg(m) {
+  switch (m.t) {
+    case "hello":
+      link.hello = true;
+      clearInterval(link.helloTimer);
+      fwInfo = m;
+      setConn("on", "Connected");
+      $("#fFw").textContent = `${m.fw} v${m.ver}`;
+      setEnabled(true);
+      send("$params", true);
+      send("$stream " + TELEMETRY_HZ, true);
+      send("$acal state", true);
+      break;
+    case "param":
+      incoming.push(m);
+      break;
+    case "params_end":
+      paramList = incoming;
+      incoming = [];
+      renderParams();
+      setDirty(!!m.dirty);
+      break;
+    case "pv": {
+      const p = paramList.find((x) => x.k === m.k);
+      if (p) { p.v = m.v; syncControl(p); }
+      setDirty(!!m.dirty);
+      break;
+    }
+    case "tel":
+      tel = m;
+      onTelemetry(m);
+      break;
+    case "st":
+      st = m;
+      renderHealth(m);
+      setDirty(!!m.dirty);
+      break;
+    case "ok":
+      if (m.cmd === "save") { toast("Saved to flash."); setDirty(false); }
+      if (m.cmd === "cal") toast("Calibrating gyro - keep the quad still.");
+      if (m.cmd === "level") toast("Level trim set and saved.");
+      if (m.cmd === "reboot") { toast("Rebooting..."); setTimeout(() => link.open && startHello(), 1500); }
+      break;
+    case "err":
+      toast("Board says: " + m.msg, true);
+      break;
+    case "acal":
+      onAcal(m);
+      break;
+    case "arm":
+      armMsg = m;
+      $("#hdrArmed").style.display = m.armed ? "" : "none";
+      if (document.querySelector("#tab-motors").classList.contains("active")) renderMotors();
+      break;
+    case "rc":
+      rc = m;
+      if (document.querySelector("#tab-rx").classList.contains("active")) renderRx();
+      break;
+  }
+}
+
+// =====================================================================
+//  UI: connection state, toasts, log, tabs
+// =====================================================================
+function setConn(state, text) {
+  $("#dot").className = "dot" + (state === "on" ? " on" : state === "wait" ? " wait" : "");
+  $("#connText").textContent = text;
+  $("#connectBtn").textContent = link.open ? "Disconnect" : "Connect";
+}
+
+function setEnabled(on) {
+  for (const id of ["#rebootBtn", "#calBtn", "#yawBtn", "#statsBtn", "#defaultsBtn", "#cmdInput", "#sendBtn",
+                    "#acalStart", "#acalClear", "#gcalBtn", "#disarmBtn", "#levelBtn", "#ledTry", "#ledStop"])
+    $(id).disabled = !on;
+  $("#cover3d").style.display = on ? "none" : "flex";
+  if (!on) { $("#saveBtn").disabled = true; $("#saveBtn").classList.remove("dirty"); }
+}
+
+function setDirty(d) {
+  $("#saveBtn").disabled = !link.hello;
+  $("#saveBtn").classList.toggle("dirty", d);
+  $("#saveBtn").textContent = d ? "Save *" : "Save";
+}
+
+let toastTimer;
+function toast(msg, isErr) {
+  const t = $("#toast");
+  t.textContent = msg;
+  t.className = "show" + (isErr ? " error" : "");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => (t.className = ""), isErr ? 6000 : 2500);
+}
+
+function logLine(text, cls) {
+  const log = $("#log");
+  const atBottom = log.scrollTop + log.clientHeight >= log.scrollHeight - 20;
+  const div = document.createElement("div");
+  if (cls) div.className = cls;
+  div.textContent = text;
+  log.appendChild(div);
+  while (log.childNodes.length > 800) log.removeChild(log.firstChild);
+  if (atBottom) log.scrollTop = log.scrollHeight;
+}
+
+for (const b of document.querySelectorAll("#nav button")) {
+  b.onclick = () => {
+    document.querySelectorAll("#nav button").forEach((x) => x.classList.toggle("active", x === b));
+    document.querySelectorAll(".tab").forEach((t) => t.classList.toggle("active", t.id === "tab-" + b.dataset.tab));
+  };
+}
+
+$("#connectBtn").onclick = () => (link.open ? disconnect() : connect());
+$("#saveBtn").onclick = () => send("$save");
+$("#rebootBtn").onclick = () => send("$reboot");
+$("#calBtn").onclick = () => send("$cal");
+$("#yawBtn").onclick = () => send("$yaw");
+$("#statsBtn").onclick = () => send("$reset");
+$("#clearLog").onclick = () => ($("#log").innerHTML = "");
+$("#sendBtn").onclick = () => { const v = $("#cmdInput").value.trim(); if (v) send(v); $("#cmdInput").value = ""; };
+$("#cmdInput").onkeydown = (e) => { if (e.key === "Enter") $("#sendBtn").click(); };
+
+// Two-click confirm instead of a browser dialog
+let defaultsArmed = null;
+$("#defaultsBtn").onclick = () => {
+  const b = $("#defaultsBtn");
+  if (defaultsArmed) {
+    clearTimeout(defaultsArmed); defaultsArmed = null;
+    b.classList.remove("armed"); b.textContent = "Reset all to defaults";
+    send("$defaults");
+    toast("Defaults loaded (not saved yet).");
+  } else {
+    b.classList.add("armed"); b.textContent = "Click again to confirm";
+    defaultsArmed = setTimeout(() => { defaultsArmed = null; b.classList.remove("armed"); b.textContent = "Reset all to defaults"; }, 3000);
+  }
+};
+
+// =====================================================================
+//  Parameters -> controls (built from whatever the firmware reports)
+// =====================================================================
+function decimals(step) { const s = String(step); return s.includes(".") ? s.split(".")[1].length : 0; }
+function fmt(p, v) { return p.ty === "float" ? Number(v).toFixed(decimals(p.st)) : String(Math.round(v)); }
+
+let setTimers = {};
+function sendSet(p, v) {
+  clearTimeout(setTimers[p.k]);
+  setTimers[p.k] = setTimeout(() => send(`$set ${p.k} ${v}`), 60);   // debounce slider drags
+}
+
+function makeControl(p, compact) {
+  const wrap = document.createElement("div");
+  wrap.className = "ctl";
+  if (p.ty === "color") {
+    const hex = (v) => "#" + Math.round(v).toString(16).padStart(6, "0");
+    const inp = document.createElement("input");
+    inp.type = "color"; inp.value = hex(p.v);
+    inp.oninput = () => { p.v = parseInt(inp.value.slice(1), 16); sendSet(p, p.v); };
+    wrap.appendChild(inp);
+    p._set = (v) => { if (document.activeElement !== inp) inp.value = hex(v); };
+    if (!compact) { const d = document.createElement("span"); d.className = "def"; d.textContent = "default " + hex(p.def); wrap.appendChild(d); }
+    return wrap;
+  }
+  if (p.ty === "enum") {
+    const sel = document.createElement("select");
+    (p.opt || []).forEach((o, i) => { const op = document.createElement("option"); op.value = i; op.textContent = o; sel.appendChild(op); });
+    sel.value = Math.round(p.v);
+    sel.onchange = () => { p.v = +sel.value; sendSet(p, sel.value); };
+    wrap.appendChild(sel);
+    p._set = (v) => (sel.value = Math.round(v));
+  } else {
+    const num = document.createElement("input");
+    num.type = "number"; num.min = p.min; num.max = p.max; num.step = p.st; num.value = fmt(p, p.v);
+    let range = null;
+    if (!compact) {
+      range = document.createElement("input");
+      range.type = "range"; range.min = p.min; range.max = p.max; range.step = p.st; range.value = p.v;
+      range.oninput = () => { num.value = fmt(p, range.value); p.v = +range.value; sendSet(p, range.value); };
+      wrap.appendChild(range);
+    }
+    num.onchange = () => { if (range) range.value = num.value; sendSet(p, num.value); };
+    wrap.appendChild(num);
+    p._set = (v) => { if (document.activeElement !== num) num.value = fmt(p, v); if (range) range.value = v; };
+  }
+  if (!compact) {
+    const d = document.createElement("span");
+    d.className = "def";
+    d.textContent = "default " + (p.ty === "enum" ? (p.opt?.[p.def] ?? p.def) : fmt(p, p.def));
+    wrap.appendChild(d);
+  }
+  return wrap;
+}
+
+function syncControl(p) { if (p._set) p._set(p.v); }
+
+function groupBy(list) {
+  const groups = new Map();
+  for (const p of list) { if (!groups.has(p.g)) groups.set(p.g, []); groups.get(p.g).push(p); }
+  return groups;
+}
+
+function renderGroupCard(name, list) {
+  const card = document.createElement("div");
+  card.className = "card";
+  card.innerHTML = `<h3></h3>`;
+  card.querySelector("h3").textContent = name;
+
+  if (list.every((p) => p.row && p.col)) {
+    // Grid layout (PID style): rows x columns
+    const rows = [...new Set(list.map((p) => p.row))];
+    const cols = [...new Set(list.map((p) => p.col))];
+    const t = document.createElement("table");
+    t.className = "pidgrid";
+    const head = t.insertRow();
+    head.appendChild(document.createElement("th"));
+    for (const c of cols) { const th = document.createElement("th"); th.textContent = c; head.appendChild(th); }
+    for (const r of rows) {
+      const tr = t.insertRow();
+      tr.insertCell().textContent = r;
+      for (const c of cols) {
+        const td = tr.insertCell();
+        const p = list.find((x) => x.row === r && x.col === c);
+        if (p) { td.appendChild(makeControl(p, true)); td.title = p.help || p.l; }
+      }
+    }
+    card.appendChild(t);
+  } else {
+    for (const p of list) {
+      const row = document.createElement("div");
+      row.className = "param";
+      const lab = document.createElement("label");
+      lab.textContent = p.l;
+      row.appendChild(lab);
+      row.appendChild(makeControl(p, false));
+      if (p.help) { const h = document.createElement("div"); h.className = "help"; h.textContent = p.help; row.appendChild(h); }
+      card.appendChild(row);
+    }
+  }
+  return card;
+}
+
+function renderParams() {
+  const cfg = $("#configGroups"), pid = $("#pidGroups");
+  cfg.innerHTML = ""; pid.innerHTML = "";
+  for (const [name, list] of groupBy(paramList.filter((p) => p.tab === "config" || !p.tab))) cfg.appendChild(renderGroupCard(name, list));
+  const ledg = $("#ledGroups"); ledg.innerHTML = "";
+  for (const [name, list] of groupBy(paramList.filter((p) => p.tab === "led"))) ledg.appendChild(renderGroupCard(name, list));
+  const rxg = $("#rxGroups"); rxg.innerHTML = "";
+  for (const [name, list] of groupBy(paramList.filter((p) => p.tab === "rx"))) rxg.appendChild(renderGroupCard(name + " settings", list));
+  const pidList = paramList.filter((p) => p.tab === "pid");
+  if (!pidList.length) {
+    pid.innerHTML = `<div class="placeholder">The firmware has no PID settings yet.<br>
+      They will appear here automatically when the rate and angle controllers are added.</div>`;
+  } else {
+    for (const [name, list] of groupBy(pidList)) pid.appendChild(renderGroupCard(name, list));
+  }
+}
+renderParams();
+
+// =====================================================================
+//  Health panel / footer
+// =====================================================================
+let lastSampleCount = null, prevSt = null;
+function renderHealth(s) {
+  const calTxt = ["NOT DONE", "RUNNING", "OK"][s.cal] ?? "?";
+  const calCls = s.cal === 2 ? "good" : s.cal === 1 ? "warn" : "badc";
+  const poll = s.src === "poll";
+  // Polling reads up to 0.5 ms late, so spacing of 0.5-1.5 ms is normal there
+  const jitterOk = s.dtmax && (poll ? s.dtmax < 1600 : s.dtmax < 1300 && s.dtmin > 700);
+  const amag = tel ? Math.hypot(...tel.a) : 0;
+  const amagOk = amag > 0.9 && amag < 1.1;
+  const who = { 0x70: "MPU6500", 0x71: "MPU9250", 0x73: "MPU9255" }[s.who] || ("0x" + s.who.toString(16));
+  const rows = [
+    ["IMU", `<span class="${s.h ? "good" : "badc"}">${s.h ? "OK" : "FAULT"}</span> &nbsp;${who}`],
+    ["Timing source", poll ? `<span class="warn">Polling</span> (INT pin not detected)`
+                           : `<span class="good">INT pin</span> ${s.irq} Hz`],
+    ["Accel |a| at rest", `<span class="${amagOk ? "good" : "warn"}">${amag.toFixed(3)} g</span>${amagOk ? "" : " (should be 1.000)"}`],
+    ["Gyro calibration", `<span class="${calCls}">${calTxt}</span>${s.cal === 1 && s.calr ? ` (board moved, restarted ${s.calr}x)` : ""}`],
+    ["Gyro bias (dps)", s.bias.map((b) => b.toFixed(2)).join(" / ")],
+    ["Sample spacing", `<span class="${jitterOk ? "good" : "warn"}">${s.dtmin} - ${s.dtmax} us</span>`],
+    ["Missed samples", `<span class="${s.miss ? "warn" : "good"}">${s.miss}</span>`],
+    ["Timeouts / bus errors", `<span class="${s.to || s.be ? "badc" : "good"}">${s.to} / ${s.be}</span>`],
+    ["SPI read (max)", `${s.rd} us`],
+    ["IRQ -> done (max)", `${s.lat} us`],
+    ["Samples", s.n.toLocaleString()],
+  ];
+  // Samples counter stuck = no IMU data: say so instead of a frozen model
+  const stale = lastSampleCount !== null && s.n === lastSampleCount;
+  lastSampleCount = s.n;
+  $("#noData").style.display = stale ? "flex" : "none";
+  $("#gyroWait").style.display = !stale && s.gbv === 0 ? "flex" : "none";
+  acal.ok = !!s.acal;
+  renderCalib();
+  $("#health tbody").innerHTML = rows.map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join("");
+  $("#fImu").textContent = s.h ? "OK" : "FAULT";
+  // Real sample rate: samples counted between two status messages
+  if (prevSt && s.up > prevSt.up && s.n >= prevSt.n)
+    $("#fLoop").textContent = `${Math.round((s.n - prevSt.n) * 1000 / (s.up - prevSt.up))} Hz (${s.src === "poll" ? "polling" : "INT"})`;
+  prevSt = s;
+  $("#fTemp").textContent = `${s.tmp.toFixed(1)} C`;
+  const up = Math.floor(s.up / 1000);
+  $("#fUp").textContent = `${Math.floor(up / 60)}m ${up % 60}s`;
+}
+
+// =====================================================================
+//  Attitude math
+// =====================================================================
+function quatToEuler(q) {
+  const [w, x, y, z] = q, D = 180 / Math.PI;
+  return [
+    Math.atan2(2 * (w * x + y * z), 1 - 2 * (x * x + y * y)) * D,
+    Math.asin(Math.max(-1, Math.min(1, 2 * (w * y - z * x)))) * D,
+    Math.atan2(2 * (w * z + x * y), 1 - 2 * (y * y + z * z)) * D,
+  ];
+}
+// body -> earth rotation matrix (earth = North, East, Down)
+function quatToMat(q) {
+  const [w, x, y, z] = q;
+  return [
+    [1 - 2 * (y * y + z * z), 2 * (x * y - w * z), 2 * (x * z + w * y)],
+    [2 * (x * y + w * z), 1 - 2 * (x * x + z * z), 2 * (y * z - w * x)],
+    [2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y)],
+  ];
+}
+const mul = (M, v) => [M[0][0] * v[0] + M[0][1] * v[1] + M[0][2] * v[2],
+                       M[1][0] * v[0] + M[1][1] * v[1] + M[1][2] * v[2],
+                       M[2][0] * v[0] + M[2][1] * v[1] + M[2][2] * v[2]];
+const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const norm = (a) => { const l = Math.hypot(...a) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
+
+// =====================================================================
+//  3D quad model (body frame: X forward, Y right, Z down; metres)
+// =====================================================================
+const MODEL = (() => {
+  const faces = [];
+  function add(v, color, center, opt = {}) {
+    let n = norm(cross(sub(v[1], v[0]), sub(v[2], v[0])));
+    const fc = v.reduce((a, p) => [a[0] + p[0] / v.length, a[1] + p[1] / v.length, a[2] + p[2] / v.length], [0, 0, 0]);
+    if (center && dot(n, sub(fc, center)) < 0) n = n.map((k) => -k);   // make it point outward
+    faces.push({ v, c: color, n, two: !!opt.two, a: opt.alpha ?? 1, edge: opt.edge !== false });
+  }
+  // Oriented box: center c, unit axes u/v/w, half sizes hu/hv/hw
+  function box(c, u, v, w, hu, hv, hw, color) {
+    const P = (a, b, d) => [0, 1, 2].map((i) => c[i] + u[i] * hu * a + v[i] * hv * b + w[i] * hw * d);
+    const quads = [
+      [P(1, -1, -1), P(1, 1, -1), P(1, 1, 1), P(1, -1, 1)], [P(-1, -1, -1), P(-1, 1, -1), P(-1, 1, 1), P(-1, -1, 1)],
+      [P(-1, 1, -1), P(1, 1, -1), P(1, 1, 1), P(-1, 1, 1)], [P(-1, -1, -1), P(1, -1, -1), P(1, -1, 1), P(-1, -1, 1)],
+      [P(-1, -1, 1), P(1, -1, 1), P(1, 1, 1), P(-1, 1, 1)], [P(-1, -1, -1), P(1, -1, -1), P(1, 1, -1), P(-1, 1, -1)],
+    ];
+    quads.forEach((q) => add(q, color, c));
+  }
+  function ring(c, r, z, n) {
+    return Array.from({ length: n }, (_, i) => { const a = (i / n) * 2 * Math.PI; return [c[0] + r * Math.cos(a), c[1] + r * Math.sin(a), z]; });
+  }
+  function cylinder(c, r, h, n, color) {
+    const top = ring(c, r, c[2] - h / 2, n), bot = ring(c, r, c[2] + h / 2, n);
+    add(top, color, c); add(bot.slice().reverse(), color, c);
+    for (let i = 0; i < n; i++) { const j = (i + 1) % n; add([top[i], top[j], bot[j], bot[i]], color, c); }
+  }
+  function disk(c, r, n, color, alpha) { add(ring(c, r, c[2], n), color, null, { two: true, alpha, edge: false }); }
+
+  const X = [1, 0, 0], Y = [0, 1, 0], Z = [0, 0, 1];
+  const R = 0.165;                              // F330: 330 mm motor-to-motor diagonal
+  box([0, 0, 0], X, Y, Z, 0.055, 0.055, 0.006, [70, 74, 82]);                 // centre plate
+  box([0, 0, -0.016], X, Y, Z, 0.022, 0.022, 0.010, [40, 110, 160]);          // FC stack
+  add([[0.06, 0, -0.027], [0.0, -0.026, -0.027], [0.0, 0.026, -0.027]], [255, 176, 32], null, { two: true });   // nose arrow (on top)
+  for (const deg of [45, 135, 225, 315]) {                                    // arms: X config
+    const a = (deg * Math.PI) / 180;
+    const u = [Math.cos(a), Math.sin(a), 0], v = [-Math.sin(a), Math.cos(a), 0];
+    const front = u[0] > 0;
+    const armCol = front ? [210, 55, 55] : [225, 225, 225];
+    box([u[0] * R / 2, u[1] * R / 2, 0], u, v, Z, R / 2, 0.013, 0.009, armCol);
+    const m = [u[0] * R, u[1] * R, -0.02];
+    cylinder(m, 0.014, 0.022, 14, [50, 52, 56]);                              // motor
+    disk([m[0], m[1], -0.034], 0.1, 28, front ? [255, 140, 40] : [170, 175, 185], 0.28);  // 8" prop disc
+  }
+  return faces;
+})();
+
+function render3d() {
+  const cv = $("#quad3d");
+  const dpr = window.devicePixelRatio || 1;
+  const W = cv.clientWidth, H = cv.clientHeight;
+  if (!W || !H) return;
+  if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
+  const ctx = cv.getContext("2d");
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, W, H);
+
+  const q = tel ? tel.q : [1, 0, 0, 0];
+  const M = quatToMat(q);
+
+  // Camera behind and above the quad, looking forward and down
+  const el = (26 * Math.PI) / 180, dist = 0.62;
+  const cam = [-dist * Math.cos(el), 0, -dist * Math.sin(el)];
+  const f = [Math.cos(el), 0, Math.sin(el)], r = [0, 1, 0], u = [Math.sin(el), 0, -Math.cos(el)];
+  const focal = Math.min(W, H) * 1.15;
+  const project = (p) => {
+    const d = sub(p, cam);
+    const z = dot(d, f);
+    return [W / 2 + (dot(d, r) / z) * focal, H * 0.52 - (dot(d, u) / z) * focal, z];
+  };
+
+  // Ground grid (earth-fixed) so tilt is easy to read
+  ctx.lineWidth = 1;
+  ctx.strokeStyle = "rgba(255,255,255,0.07)";
+  const g = 0.6, step = 0.1, gz = 0.14;
+  for (let i = -g; i <= g + 1e-6; i += step) {
+    for (const [a, b] of [[[i, -g, gz], [i, g, gz]], [[-g, i, gz], [g, i, gz]]]) {
+      const pa = project(a), pb = project(b);
+      if (pa[2] <= 0.05 || pb[2] <= 0.05) continue;
+      ctx.beginPath(); ctx.moveTo(pa[0], pa[1]); ctx.lineTo(pb[0], pb[1]); ctx.stroke();
+    }
+  }
+
+  const L = norm([-0.35, 0.45, -1]);           // light from above, front-left
+  const draw = [];
+  for (const fc of MODEL) {
+    const wv = fc.v.map((p) => mul(M, p));
+    const n = mul(M, fc.n);
+    const c = wv.reduce((a, p) => [a[0] + p[0] / wv.length, a[1] + p[1] / wv.length, a[2] + p[2] / wv.length], [0, 0, 0]);
+    if (!fc.two && dot(n, sub(cam, c)) <= 0) continue;     // back face
+    const lit = fc.two ? Math.abs(dot(n, L)) : Math.max(0, dot(n, L));
+    const s = 0.38 + 0.62 * lit;
+    draw.push({ pts: wv.map(project), depth: dot(sub(c, cam), f), col: fc.c.map((k) => Math.round(k * s)), a: fc.a, edge: fc.edge });
+  }
+  draw.sort((A, B) => B.depth - A.depth);       // painter's algorithm: far first
+  for (const d of draw) {
+    ctx.beginPath();
+    d.pts.forEach((p, i) => (i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])));
+    ctx.closePath();
+    ctx.fillStyle = `rgba(${d.col[0]},${d.col[1]},${d.col[2]},${d.a})`;
+    ctx.fill();
+    if (d.edge) { ctx.strokeStyle = "rgba(0,0,0,0.25)"; ctx.stroke(); }
+  }
+}
+
+function updateHud() {
+  if (!tel) return;
+  const [r, p, y] = quatToEuler(tel.q);
+  $("#hudRoll").textContent = r.toFixed(1) + "°";
+  $("#hudPitch").textContent = p.toFixed(1) + "°";
+  $("#hudYaw").textContent = y.toFixed(1) + "°";
+  const side = Math.abs(r) < 3 ? "level" : r > 0 ? "right side down" : "left side down";
+  const nose = Math.abs(p) < 3 ? "level" : p > 0 ? "nose up" : "nose down";
+  $("#tiltText").textContent = `Roll: ${side}  ·  Pitch: ${nose}`;
+}
+
+// =====================================================================
+//  Rolling plots
+// =====================================================================
+class Plot {
+  constructor(canvas, legend, series, minRange) {
+    this.cv = canvas; this.lg = legend; this.series = series; this.minRange = minRange;
+    this.len = TELEMETRY_HZ * 10;
+    this.data = series.map(() => []);
+    legend.innerHTML = series.map((s, i) => `<span><i style="background:${s.color}"></i>${s.name} <b id="${canvas.id}-v${i}">-</b></span>`).join("");
+  }
+  push(vals) {
+    vals.forEach((v, i) => { const d = this.data[i]; d.push(v); if (d.length > this.len) d.shift(); });
+    vals.forEach((v, i) => { const el = document.getElementById(`${this.cv.id}-v${i}`); if (el) el.textContent = v.toFixed(2); });
+  }
+  draw() {
+    const cv = this.cv, dpr = window.devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
+    if (!W || !H) return;
+    if (cv.width !== Math.round(W * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
+    const ctx = cv.getContext("2d");
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+    let m = this.minRange;
+    for (const d of this.data) for (const v of d) m = Math.max(m, Math.abs(v));
+    const mag = Math.pow(10, Math.floor(Math.log10(m)));
+    m = Math.ceil(m / mag) * mag;                         // round scale up to a nice number
+    const y = (v) => H / 2 - (v / m) * (H / 2 - 8);
+    ctx.font = "11px system-ui"; ctx.fillStyle = "#6c737c"; ctx.strokeStyle = "rgba(255,255,255,0.08)";
+    for (const v of [-m, -m / 2, 0, m / 2, m]) {
+      ctx.beginPath(); ctx.moveTo(40, y(v)); ctx.lineTo(W, y(v)); ctx.stroke();
+      ctx.fillText(String(+v.toFixed(2)), 4, y(v) + 4);
+    }
+    this.data.forEach((d, si) => {
+      ctx.strokeStyle = this.series[si].color; ctx.lineWidth = 1.5; ctx.beginPath();
+      d.forEach((v, i) => { const x = 40 + (i / (this.len - 1)) * (W - 40); i ? ctx.lineTo(x, y(v)) : ctx.moveTo(x, y(v)); });
+      ctx.stroke();
+    });
+  }
+}
+const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const plots = {
+  gyro: new Plot($("#plotGyro"), $("#lgGyro"), [{ name: "roll", color: css("--roll") }, { name: "pitch", color: css("--pitch") }, { name: "yaw", color: css("--yaw") }], 20),
+  acc:  new Plot($("#plotAcc"), $("#lgAcc"), [{ name: "X fwd", color: css("--roll") }, { name: "Y right", color: css("--pitch") }, { name: "Z down", color: css("--yaw") }], 1.2),
+  att:  new Plot($("#plotAtt"), $("#lgAtt"), [{ name: "roll", color: css("--roll") }, { name: "pitch", color: css("--pitch") }, { name: "yaw", color: css("--yaw") }], 30),
+};
+let paused = false;
+$("#pauseBtn").onclick = () => { paused = !paused; $("#pauseBtn").textContent = paused ? "Resume" : "Pause"; };
+
+function onTelemetry(m) {
+  if (paused) return;
+  plots.gyro.push(m.g);
+  plots.acc.push(m.a);
+  plots.att.push(quatToEuler(m.q));
+}
+
+// =====================================================================
+//  Lighting tab: line-by-line copy of ledpatterns.cpp (keep in sync!)
+// =====================================================================
+const LP = { STROBE: 0, AIRPLANE: 1, HELI: 2, POLICE: 3, BREATHE: 4, SOLID: 5, RAINBOW: 6, HEART: 7, THROTTLE: 8, TILT: 9, FIRE: 10, BLINK2: 11, BEACON: 12, OFF: 13 };
+function ledPattern(mode, t, c1u, c2u, throttle, tiltDeg) {
+  const col = (c) => [((c >> 16) & 255) / 255, ((c >> 8) & 255) / 255, (c & 255) / 255];
+  const scale = (c, k) => c.map((x) => x * k);
+  const mix = (a, b, k) => a.map((x, i) => x + (b[i] - x) * k);
+  const W = [1, 1, 1], K = [0, 0, 0], TAU = 2 * Math.PI;
+  const phase = (t, cyc) => { const p = t % cyc; return p < 0 ? p + cyc : p; };
+  const inr = (p, s, l) => p >= s && p < s + l;
+  const clamp01 = (x) => Math.min(1, Math.max(0, x));
+  const bump = (p, s, l) => (inr(p, s, l) ? Math.sin(Math.PI * (p - s) / l) : 0);
+  const hsv = (h, s, v) => {
+    h = h - Math.floor(h); const i = Math.floor(h * 6), f = h * 6 - i;
+    const p = v * (1 - s), q = v * (1 - f * s), tt = v * (1 - (1 - f) * s);
+    return [[v, tt, p], [q, v, p], [p, v, tt], [p, q, v], [tt, p, v], [v, p, q]][i % 6];
+  };
+  const hash01 = (n) => { let x = Math.imul(n, 2654435761 | 0) >>> 0; x = (x ^ (x >>> 13)) >>> 0; x = Math.imul(x, 1274126177) >>> 0; x = (x ^ (x >>> 16)) >>> 0; return (x & 0xffff) / 65535; };
+  const c1 = col(c1u), c2 = col(c2u);
+  switch (mode) {
+    case LP.STROBE: return inr(phase(t, 1000), 0, 50) ? W : K;
+    case LP.AIRPLANE: { const p = phase(t, 1200); return inr(p, 0, 50) || inr(p, 150, 50) ? W : scale(c1, 0.25); }
+    case LP.HELI: { const p = phase(t, 1000); let k = Math.cos(TAU * p / 1000); k = k > 0 ? Math.pow(k, 6) : 0; return scale(c1, k); }
+    case LP.POLICE: { const p = phase(t, 1000), q = p % 500; return q < 300 && q % 100 < 50 ? (p < 500 ? c1 : c2) : K; }
+    case LP.BREATHE: { const p = phase(t, 3000); return scale(c1, 0.03 + 0.97 * (0.5 - 0.5 * Math.cos(TAU * p / 3000))); }
+    case LP.SOLID: return c1;
+    case LP.RAINBOW: return hsv(phase(t, 4000) / 4000, 1, 1);
+    case LP.HEART: { const p = phase(t, 1200); return scale(c1, clamp01(bump(p, 0, 120) + 0.6 * bump(p, 250, 120))); }
+    case LP.THROTTLE: { const th = clamp01(throttle); return hsv(0.33 * (1 - th), 1, 0.3 + 0.7 * th); }
+    case LP.TILT: return mix(c1, c2, clamp01(tiltDeg / 30));
+    case LP.FIRE: { const s = t / 60, n = Math.floor(s), f = s - n; const k = hash01(n) + (hash01(n + 1) - hash01(n)) * f; return scale(c1, 0.45 + 0.55 * k); }
+    case LP.BLINK2: return phase(t, 1000) < 500 ? c1 : c2;
+    case LP.BEACON: return inr(phase(t, 2000), 0, 80) ? c1 : K;
+    default: return K;
+  }
+}
+const ledParam = (k, d) => { const p = paramList.find((x) => x.k === k); return p ? +p.v : d; };
+$("#simThr").oninput = () => ($("#simThrV").textContent = $("#simThr").value + "%");
+$("#simTilt").oninput = () => ($("#simTiltV").textContent = $("#simTilt").value + "°");
+$("#ledTry").onclick = () => send("$ledprev 15");
+$("#ledStop").onclick = () => send("$ledprev 0");
+const ledT0 = performance.now();
+function ledFrame() {
+  requestAnimationFrame(ledFrame);
+  if (!document.querySelector("#tab-led").classList.contains("active")) return;
+  const mode = ledParam("led_mode", 0);
+  $("#simThrRow").style.display = mode === LP.THROTTLE ? "" : "none";
+  $("#simTiltRow").style.display = mode === LP.TILT ? "" : "none";
+  const t = (performance.now() - ledT0) * ledParam("led_speed", 100) / 100;
+  const c = ledPattern(mode, t, ledParam("led_c1", 0xff0000), ledParam("led_c2", 0x0000ff), $("#simThr").value / 100, +$("#simTilt").value);
+  const k = 0.25 + 0.75 * ledParam("led_bright", 50) / 100;          // screen can't be as bright as the LED
+  const rgb = c.map((x) => Math.round(Math.min(1, x * k) * 255));
+  const lit = Math.max(...rgb) > 8;
+  $("#ledBulb").style.background = `rgb(${rgb})`;
+  $("#ledBulb").style.boxShadow = lit ? `0 0 ${20 + 40 * Math.max(...rgb) / 255}px ${8 + 20 * Math.max(...rgb) / 255}px rgba(${rgb},0.7)` : "none";
+}
+requestAnimationFrame(ledFrame);
+
+// =====================================================================
+//  Motors tab
+// =====================================================================
+const MOTORS = [   // Betaflight quad-X; x,y in % of the map (y down = rear)
+  { n: 1, pos: "Rear right",  x: 82, y: 82, dir: "CW ↻" },
+  { n: 2, pos: "Front right", x: 82, y: 18, dir: "CCW ↺" },
+  { n: 3, pos: "Rear left",   x: 18, y: 82, dir: "CCW ↺" },
+  { n: 4, pos: "Front left",  x: 18, y: 18, dir: "CW ↻" },
+];
+const BLOCKERS = [
+  "No receiver link", "Throttle not low", "Arm switch must be turned OFF first", "Gyro not calibrated",
+  "IMU fault", "Accelerometer not calibrated (Calibration tab)", "Not level (more than 25°)",
+  "Motor test running", "Calibration in progress", "Just booted (2 s)", "Motor output failed",
+];
+const DISARM = ["", "arm switch", "FAILSAFE: receiver link lost", "IMU fault", "Disarm button", "CRASH: tilted past the crash angle"];
+const mt = [0, 0, 0, 0];
+
+function buildMotorsTab() {
+  $("#quadmap").innerHTML = `<div class="nose">▲ NOSE</div><div class="arm" style="transform:rotate(45deg)"></div><div class="arm" style="transform:rotate(-45deg)"></div>` +
+    MOTORS.map((m) => `<div class="mot" id="mot${m.n}" style="left:${m.x}%;top:${m.y}%"><b>M${m.n}</b><span>${m.dir}</span><span id="motv${m.n}">stop</span></div>`).join("");
+  $("#mtRows").innerHTML = MOTORS.map((m, i) =>
+    `<div class="mtrow"><div><b>M${m.n}</b> <span class="muted" style="font-size:12px">${m.pos}</span></div>
+     <input type="range" class="mtslider" data-i="${i}" min="0" max="1000" value="0" disabled><div id="mtv${i}">0%</div></div>`).join("");
+  document.querySelectorAll(".mtslider").forEach((el) => (el.oninput = () => { mt[+el.dataset.i] = +el.value; updateMtLabels(); }));
+  $("#mtAll").oninput = () => { mt.fill(+$("#mtAll").value); document.querySelectorAll(".mtslider").forEach((el) => (el.value = mt[0])); updateMtLabels(); };
+}
+buildMotorsTab();
+
+function mtCapPct() { const p = paramList.find((x) => x.k === "mt_max"); return p ? p.v : 20; }
+function updateMtLabels() {
+  const cap = mtCapPct();
+  mt.forEach((v, i) => ($("#mtv" + i).textContent = (v / 1000 * cap).toFixed(1) + "%"));
+  $("#mtAllV").textContent = ($("#mtAll").value / 1000 * cap).toFixed(1) + "%";
+  $("#mtCap").textContent = `Sliders top out at ${cap}% (Configuration → Motors → Motor test limit).`;
+}
+function mtStopAll(send_ = true) {
+  mt.fill(0);
+  document.querySelectorAll(".mtslider").forEach((el) => (el.value = 0));
+  $("#mtAll").value = 0;
+  updateMtLabels();
+  if (send_ && link.hello) send("$mt stop", true);
+}
+$("#mtStop").onclick = () => mtStopAll();
+$("#disarmBtn").onclick = () => { mtStopAll(); send("$disarm"); };
+$("#propsOff").onchange = () => { if (!$("#propsOff").checked) mtStopAll(); renderMotors(); };
+
+// While any slider is up, resend every 200 ms (the board stops after 1 s of silence)
+setInterval(() => {
+  const onTab = document.querySelector("#tab-motors").classList.contains("active");
+  if (!link.hello) return;
+  if (!onTab || !$("#propsOff").checked) { if (mt.some((v) => v)) mtStopAll(); return; }
+  if (mt.some((v) => v)) send(`$mt ${mt.join(" ")}`, true);
+}, 200);
+
+function renderMotors() {
+  const a = armMsg;
+  const testOk = link.hello && $("#propsOff").checked && a && !a.armed;
+  document.querySelectorAll(".mtslider").forEach((el) => (el.disabled = !testOk));
+  $("#mtAll").disabled = !testOk;
+  $("#mtStop").disabled = !link.hello;
+  updateMtLabels();
+  if (!a) return;
+  $("#armState").innerHTML = a.armed ? `<span class="badc">ARMED</span>` : `<span class="good">DISARMED</span>`;
+  $("#armLast").textContent = (a.fs ? "LINK LOST - levelling, holding throttle! " : "") +
+    (a.dis ? `Last disarm: ${DISARM[a.dis]}` + (a.cnt ? ` · armed ${a.cnt}x since boot` : "") : "") +
+    (a.cnt ? ` · radio dropouts ${a.drops ?? 0}, longest gap ${a.gap ?? 0} ms` : "");
+  const why = BLOCKERS.filter((_, i) => a.blk & (1 << i));
+  $("#armWhy").innerHTML = a.armed ? "" : why.length
+    ? `<div class="muted" style="font-size:12px;margin-top:8px">Won't arm because:</div><ul class="blk">${why.map((w) => `<li class="warn">${w}</li>`).join("")}</ul>`
+    : `<div class="good" style="margin-top:8px">Ready to arm (flip the arm switch)</div>`;
+  MOTORS.forEach((m, i) => {
+    const v = a.m[i];
+    $("#motv" + m.n).textContent = v === 0 ? "stop" : `${((v - 48) / 19.99).toFixed(1)}%`;
+    $("#mot" + m.n).classList.toggle("spin", v !== 0);
+  });
+}
+
+// =====================================================================
+//  Receiver tab
+// =====================================================================
+function bar(label, v, centred, text) {
+  // centred: v in -1..1 drawn from the middle; else v in 0..1 from the left
+  const pct = Math.max(0, Math.min(1, centred ? (v + 1) / 2 : v)) * 100;
+  const fill = centred ? `left:${Math.min(50, pct)}%;width:${Math.abs(pct - 50)}%` : `left:0;width:${pct}%`;
+  return `<div class="barrow"><div>${label}</div><div class="bar"><div class="fill" style="${fill}"></div>${centred ? '<div class="mid"></div>' : ""}<div class="val">${text}</div></div></div>`;
+}
+function renderRx() {
+  if (!rc) return;
+  const link = $("#rxLink");
+  if (!rc.lk) { link.innerHTML = `<span class="badc">SEARCHING</span> <span class="muted" style="font-size:13px;font-weight:400">listening on GPIO${rc.pin} @ ${rc.baud} (tries GPIO16/17 at 420000/416666/115200)</span>`; }
+  else if (rc.up) link.innerHTML = `<span class="good">LINK OK</span>`;
+  else link.innerHTML = `<span class="badc">SIGNAL LOST</span> <span class="muted" style="font-size:13px;font-weight:400">(failsafe would trigger)</span>`;
+  const rows = [
+    ["Bridge found on", rc.lk ? `GPIO${rc.pin} @ ${rc.baud} baud` : "-"],
+    ["Frame rate", `${rc.hz} Hz`],
+    ["Last frame", rc.age < 0 ? "never" : `${rc.age} ms ago`],
+    ["Frames / CRC errors", `${rc.n.toLocaleString()} / <span class="${rc.crc ? "warn" : "good"}">${rc.crc}</span>`],
+    ["Link quality", rc.ls ? `${rc.lq}% · ${rc.rssi} dBm` : `<span class="muted">not reported by the bridge</span>`],
+  ];
+  $("#rxStats tbody").innerHTML = rows.map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join("");
+  const [r, p, y, t] = rc.s;
+  $("#rxSticks").innerHTML = bar("Roll", r, true, r.toFixed(2)) + bar("Pitch", p, true, p.toFixed(2)) +
+    bar("Yaw", y, true, y.toFixed(2)) + bar("Throttle", t, false, Math.round(t * 100) + "%");
+  // Mode 2 sticks: left = yaw (x) / throttle (y), right = roll (x) / pitch (y)
+  $("#stickL").style.left = `${(y + 1) * 50}%`; $("#stickL").style.top = `${(1 - t) * 100}%`;
+  $("#stickR").style.left = `${(r + 1) * 50}%`; $("#stickR").style.top = `${(1 - p) * 50}%`;
+  $("#rxChannels").innerHTML = rc.ch.map((us, i) => bar(`CH ${i + 1}`, (us - 1000) / 1000, false, `${us} µs`)).join("");
+}
+
+// =====================================================================
+//  Calibration tab
+// =====================================================================
+const FACES = [
+  { name: "Level", sub: "top up, normal", ic: "▬" },
+  { name: "Upside down", sub: "top on the table", ic: "▔" },
+  { name: "Nose up", sub: "standing on its tail", ic: "▲" },
+  { name: "Nose down", sub: "standing on its nose", ic: "▼" },
+  { name: "Right side down", sub: "resting on right arms", ic: "▶" },
+  { name: "Left side down", sub: "resting on left arms", ic: "◀" },
+];
+const acal = { active: false, mask: 0, ok: false, capturing: false, off: null, scale: null };
+
+// Same rule as the firmware: which side is the quad lying on?
+function liveFace(a) {
+  const ab = a.map(Math.abs), n = Math.hypot(...a);
+  const axis = ab[0] > ab[1] ? (ab[0] > ab[2] ? 0 : 2) : (ab[1] > ab[2] ? 1 : 2);
+  if (n < 0.3 || ab[axis] < 0.75 * n) return -1;
+  if (axis === 2) return a[2] < 0 ? 0 : 1;
+  if (axis === 0) return a[0] > 0 ? 2 : 3;
+  return a[1] < 0 ? 4 : 5;
+}
+
+function onAcal(m) {
+  if ("active" in m) acal.active = !!m.active;
+  if ("mask" in m) acal.mask = m.mask;
+  if ("ok" in m) acal.ok = !!m.ok;
+  if (m.off) { acal.off = m.off; acal.scale = m.scale; }
+  switch (m.ev) {
+    case "capturing": acal.capturing = true; break;
+    case "captured":  acal.capturing = false; toast(`Captured: ${FACES[m.face].name}`); break;
+    case "moved":     acal.capturing = false; toast("The quad moved during the capture. Keep it still and try again.", true); break;
+    case "tilted":    acal.capturing = false; toast("Not lying flat on one side. Adjust it and capture again.", true); break;
+    case "done":      toast("Accelerometer calibrated and saved."); break;
+    case "failed":    toast("Calibration failed: " + m.msg, true); break;
+    case "cleared":   toast("Accel calibration cleared."); break;
+  }
+  renderCalib();
+}
+
+function renderCalib() {
+  const on = link.hello;
+  const fmt3 = (v) => v ? v.map((x) => x.toFixed(3)).join(" / ") : "-";
+  $("#acalState").innerHTML = acal.ok
+    ? `<span class="good">Calibrated</span> <span class="muted" style="font-size:12px">offset ${fmt3(acal.off)} g · scale ${fmt3(acal.scale)}</span>`
+    : `<span class="warn">Not calibrated</span> <span class="muted" style="font-size:12px">(angle mode needs this)</span>`;
+  const amag = tel ? Math.hypot(...tel.a) : 0;
+  $("#acalLive").textContent = tel ? `Live |a| = ${amag.toFixed(3)} g (should read 1.000 when still, on any side)` : "";
+
+  $("#acalWizard").style.display = acal.active ? "block" : "none";
+  $("#acalStart").style.display = acal.active ? "none" : "";
+  $("#acalCap").style.display = $("#acalCancel").style.display = $("#acalDone").style.display = acal.active ? "" : "none";
+  const now = tel ? liveFace(tel.a) : -1;
+  $("#acalCap").disabled = !on || acal.capturing || now < 0;
+  $("#acalCap").textContent = acal.capturing ? "Hold still..." : now < 0 ? "Not flat on a side" : `Capture: ${FACES[now].name}`;
+  $("#acalDone").disabled = !on || acal.mask !== 0x3f || acal.capturing;
+  $("#acalClear").disabled = !on || acal.active || !acal.ok;
+  $("#faces").innerHTML = FACES.map((f, i) => {
+    const done = acal.mask & (1 << i);
+    return `<div class="face${done ? " done" : ""}${i === now ? " now" : ""}">
+      <div class="ic">${done ? "✓" : f.ic}</div><div><div class="nm">${f.name}</div><div class="sub">${f.sub}</div></div></div>`;
+  }).join("");
+
+  const tr = paramList.find((x) => x.k === "trim_roll"), tp = paramList.find((x) => x.k === "trim_pitch");
+  if (tr && tp) $("#levelState").innerHTML = (tr.v || tp.v)
+    ? `<span class="good">Set</span> <span class="muted" style="font-size:12px">roll ${(+tr.v).toFixed(1)}°, pitch ${(+tp.v).toFixed(1)}°</span>`
+    : `<span class="warn">Not set</span> <span class="muted" style="font-size:12px">(do it after mounting)</span>`;
+  if (st) {
+    $("#gcalState").innerHTML = st.cal === 1 ? `<span class="warn">Calibrating... keep still</span>${st.calr ? ` <span class="muted" style="font-size:12px">(board moved, restarted ${st.calr}x; last wobble ${st.calp2p.toFixed(1)} deg/s, limit is "Gyro cal motion limit" in Configuration)</span>` : ""}`
+      : st.gbv ? `<span class="good">OK</span> <span class="muted" style="font-size:12px">bias ${st.bias.map((b) => b.toFixed(2)).join(" / ")} deg/s</span>`
+      : `<span class="badc">Not calibrated</span>`;
+  }
+}
+
+$("#acalStart").onclick = () => send("$acal start");
+$("#acalCap").onclick = () => send("$acal cap");
+$("#acalDone").onclick = () => send("$acal done");
+$("#acalCancel").onclick = () => send("$acal cancel");
+$("#acalClear").onclick = () => send("$acal clear");
+$("#gcalBtn").onclick = () => send("$cal");
+$("#levelBtn").onclick = () => send("$level");
+
+// =====================================================================
+//  Render loop
+// =====================================================================
+let lastCalibRender = 0, rxDrawn = false, motDrawn = false;
+function frame() {
+  const active = document.querySelector(".tab.active").id;
+  if (active === "tab-setup") { render3d(); updateHud(); }
+  if (active === "tab-sensors" && !paused) Object.values(plots).forEach((p) => p.draw());
+  if (active === "tab-rx" && rc && !rxDrawn) { rxDrawn = true; renderRx(); }
+  if (active === "tab-motors" && !motDrawn) { motDrawn = true; renderMotors(); }
+  if (active !== "tab-motors") motDrawn = false;
+  if (active !== "tab-rx") rxDrawn = false;
+  if (active === "tab-calib" && tel && performance.now() - lastCalibRender > 150) { lastCalibRender = performance.now(); renderCalib(); }
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+setEnabled(false);
+if (!("serial" in navigator)) setConn("off", "Web Serial not available: use Chrome or Edge");
+</script>
+</body>
+</html>

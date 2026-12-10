@@ -1,0 +1,10 @@
+# arduino-cli / IDE build output
+build/
+*.bin
+*.elf
+*.map
+# editor / OS clutter
+.vscode/
+.idea/
+*.swp
+.DS_Store
